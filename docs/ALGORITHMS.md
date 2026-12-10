@@ -57,7 +57,7 @@ Strain target by recovery: green 14–18, yellow 10–14, red 4–10.
 ## Sleep
 
 ```
-need = goal (default 7 h 45)
+need = goal (default 7 h 30)
      + 0.06 h × (yesterday's strain − 10)              if strain > 10
      + 0.25 × Σ last 3 nights' shortfall vs. goal      capped at 1.5 h
 

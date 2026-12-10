@@ -31,9 +31,11 @@ final class MetricsStore {
     private let historyDays: Int
     private let detailedDays: Int
 
-    init(historyDays: Int = 60, detailedDays: Int = 14) {
+    /// Every loaded day gets minute heart rate by default. Strain, zone minutes and body age are
+    /// computed from it, so a shorter detailed window silently zeroes older days.
+    init(historyDays: Int = 90, detailedDays: Int? = nil) {
         self.historyDays = historyDays
-        self.detailedDays = detailedDays
+        self.detailedDays = detailedDays ?? historyDays
         profile = UserProfile.load()
         let defaultSource: Source = HealthKitSource.isAvailable ? .health : .demo
         source = Source(rawValue: UserDefaults.standard.string(forKey: "pulsr.source") ?? "") ?? defaultSource

@@ -3,7 +3,8 @@ import HealthKit
 
 protocol HealthDataSource {
     func requestAuthorization() async throws
-    /// Returns `count` days ending today, oldest first. Only the last `detailedDays` include minute heart rate.
+    /// Returns `count` days ending today, oldest first. The last `detailedDays` include minute heart rate;
+    /// strain and zone minutes are zero for any day without it, so callers should pass `detailedDays == count`.
     func loadDays(count: Int, detailedDays: Int) async throws -> [RawDay]
     func profileHints() -> (age: Int?, sex: Sex?)
 }

@@ -171,7 +171,7 @@ struct UserProfile: Codable, Hashable {
     var name: String = ""
     var age: Int = 30
     var sex: Sex = .male
-    var sleepGoalHours: Double = 7.75
+    var sleepGoalHours: Double = 7.5
     var maxHeartRateOverride: Int?
 
     var maxHeartRate: Double {
