@@ -1,0 +1,43 @@
+name: Build
+
+on:
+  push:
+    branches: [main, "fix/**", "ci/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 26
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26"
+
+      - name: Build iOS app and Watch app (Simulator, unsigned)
+        run: |
+          xcodebuild \
+            -project Pulsr.xcodeproj \
+            -scheme Pulsr \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            build | xcpretty || true
+          xcodebuild \
+            -project Pulsr.xcodeproj \
+            -scheme Pulsr \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ~/Library/Logs/DerivedData/**/*.log
+          if-no-files-found: ignore
