@@ -25,13 +25,6 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
             CODE_SIGNING_ALLOWED=NO \
-            build | xcpretty || true
-          xcodebuild \
-            -project Pulsr.xcodeproj \
-            -scheme Pulsr \
-            -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO \
             build
 
       - name: Upload logs on failure
