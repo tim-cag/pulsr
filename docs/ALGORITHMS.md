@@ -18,7 +18,8 @@ A night belongs to the day you woke up (sleep samples starting between 15:00 the
 
 ## Baselines
 
-For each day, the previous 30 days form the baseline (mean and SD). While there are few nights, the baseline is shrunk toward a population prior with a weight of 4 nights:
+For each day, the previous 30 days form the baseline. The center is the median and, from 5 nights on, the spread is
+1.4826 × MAD (median absolute deviation), so one sick or late night barely moves it. While there are few nights, the baseline is shrunk toward a population prior with a weight of 4 nights:
 
 - ln(HRV): mean ln 45 ms, SD 0.30
 - RHR: 60 ± 5 bpm
@@ -47,7 +48,9 @@ The score is flagged `partial`. With neither HRV nor RHR plus sleep, recovery st
 last night's sleep"). Calibration follows whichever baseline drove the score: HRV nights for full, RHR
 nights for partial.
 
-**Source preference.** Resting HR uses Garmin's value for the day when one exists. When several sources
+**Source preference.** Resting HR uses Garmin's value for the day when one exists. On days with only
+another source (Apple Watch), that value is shifted by the median Garmin-minus-other gap learned from days
+where both wrote one (needs 3 such days; 0 until then), so the baseline stays on Garmin's scale. When several sources
 recorded the same night of sleep, Garmin wins, then staged data, then the most time asleep. HRV comes
 from the Apple Watch only and is averaged within that chosen sleep window.
 

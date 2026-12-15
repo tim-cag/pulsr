@@ -73,6 +73,8 @@ final class HealthKitSource: HealthDataSource {
         let stepsByDay = try await steps, energyByDay = try await energy
         let workoutList = try await workouts, hrAll = try await heartRate
 
+        let rhrOffset = Self.rhrOffset(rhrAll, days: count, from: first, cal: cal)
+
         var days: [RawDay] = []
         for offset in 0..<count {
             let day = cal.date(byAdding: .day, value: offset, to: first)!
@@ -86,9 +88,14 @@ final class HealthKitSource: HealthDataSource {
             raw.respiratoryRate = mean(respAll.filter { window.contains($0.date) }.map(\.value))
             raw.spo2 = mean(spo2All.filter { window.contains($0.date) }.map(\.value))
             raw.wristTemperature = tempAll.last { $0.date >= day.addingTimeInterval(-9 * 3600) && $0.date < next }?.value
-            // One resting-HR source keeps the baseline consistent: Garmin when it wrote a value for the day.
+            // One resting-HR scale keeps the baseline consistent: Garmin's value when it wrote one,
+            // otherwise another source shifted onto Garmin's scale by the learned offset.
             let rhrDay = rhrAll.filter { $0.date >= day && $0.date < next }
-            raw.restingHR = (rhrDay.last { Self.isGarmin($0.source) } ?? rhrDay.last)?.value
+            if let garmin = rhrDay.last(where: { Self.isGarmin($0.source) }) {
+                raw.restingHR = garmin.value
+            } else if let other = rhrDay.last {
+                raw.restingHR = other.value + rhrOffset
+            }
             raw.vo2Max = vo2All.last { $0.date < next }?.value
             raw.steps = stepsByDay[day] ?? 0
             raw.activeEnergy = energyByDay[day] ?? 0
@@ -105,6 +112,22 @@ final class HealthKitSource: HealthDataSource {
 
     /// Garmin Connect writes the CIRQA band's sleep and resting HR to Health.
     static func isGarmin(_ bundleID: String) -> Bool { bundleID.lowercased().contains("garmin") }
+
+    /// Typical gap between Garmin and other-source resting HR (Garmin minus other), learned from
+    /// days where both wrote a value. Median, so one odd day does not skew it. 0 until 3 such days exist.
+    private static func rhrOffset(_ samples: [Value], days: Int, from first: Date, cal: Calendar) -> Double {
+        var diffs: [Double] = []
+        for offset in 0..<days {
+            let day = cal.date(byAdding: .day, value: offset, to: first)!
+            let next = cal.date(byAdding: .day, value: 1, to: day)!
+            let inDay = samples.filter { $0.date >= day && $0.date < next }
+            if let g = inDay.last(where: { isGarmin($0.source) }), let o = inDay.last(where: { !isGarmin($0.source) }) {
+                diffs.append(g.value - o.value)
+            }
+        }
+        guard diffs.count >= 3 else { return 0 }
+        return ScoreEngine.median(diffs)
+    }
 
     private func predicate(_ start: Date, _ end: Date) -> NSPredicate {
         HKQuery.predicateForSamples(withStart: start, end: end, options: [])

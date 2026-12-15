@@ -53,13 +53,27 @@ enum ScoreEngine {
 
     // MARK: Baselines
 
-    /// Mean / SD of recent values, shrunk toward a population prior while there are few samples.
+    static func median(_ values: [Double]) -> Double {
+        let s = values.sorted()
+        guard !s.isEmpty else { return 0 }
+        return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
+    }
+
+    /// Center / spread of recent values, shrunk toward a population prior while there are few samples.
+    /// Uses the median and a MAD-based spread (from 5 samples on) so a sick night or a night of
+    /// drinking barely moves the baseline.
     static func baseline(_ values: [Double], prior: Baseline?) -> Baseline? {
         let n = Double(values.count)
         guard n > 0 || prior != nil else { return nil }
         let k = 4.0  // prior weight, in "nights"
-        let sampleMean = n > 0 ? values.reduce(0, +) / n : 0
-        let sampleVar = n > 1 ? values.map { pow($0 - sampleMean, 2) }.reduce(0, +) / (n - 1) : 0
+        let sampleMean = n > 0 ? median(values) : 0
+        let sampleVar: Double
+        if values.count >= 5 {
+            let mad = 1.4826 * median(values.map { abs($0 - sampleMean) })   // ≈ SD for normal data
+            sampleVar = mad * mad
+        } else {
+            sampleVar = n > 1 ? values.map { pow($0 - sampleMean, 2) }.reduce(0, +) / (n - 1) : 0
+        }
         guard let prior else {
             guard n >= 3 else { return nil }
             return Baseline(mean: sampleMean, sd: max(sqrt(sampleVar), 0.1), samples: values.count)
