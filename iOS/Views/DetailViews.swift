@@ -66,8 +66,9 @@ struct RecoveryDetailView: View {
     }
 
     private func recoveryExplanation(_ d: DayScores) -> String {
-        guard d.recovery != nil else { return "Recovery needs heart rate variability measured while you sleep. Wear your watch to bed tonight." }
+        guard d.recovery != nil else { return Insights.waitingText(d) }
         var parts: [String] = []
+        if d.recoveryConfidence == .partial { parts.append("no HRV last night") }
         if let change = Insights.hrvChange(d) {
             parts.append(abs(change) < 0.05 ? "Your HRV is typical" : change > 0 ? "Your HRV is elevated" : "Your HRV is suppressed")
         }

@@ -19,7 +19,6 @@ enum ScoreEngine {
             s.rhrBaseline = baseline(history.compactMap(\.restingHR), prior: Baseline(mean: 60, sd: 5, samples: 0))
             s.respBaseline = baseline(history.compactMap(\.respiratoryRate), prior: Baseline(mean: 15, sd: 1, samples: 0))
             s.tempBaseline = baseline(history.compactMap(\.wristTemperature), prior: nil)
-            s.isCalibrating = history.compactMap(\.hrv).count < calibrationNights
 
             let strainResult = strain(heartRate: raw.heartRate, restingHR: raw.restingHR ?? s.rhrBaseline?.mean ?? 60, profile: profile, workouts: raw.workouts)
             s.strain = strainResult.strain
@@ -39,7 +38,12 @@ enum ScoreEngine {
                                             + 0.2 * (s.sleepEfficiency ?? 0.85))
             }
 
-            s.recovery = recovery(raw: raw, hrvBase: s.hrvBaseline, rhrBase: s.rhrBaseline, respBase: s.respBaseline, sleepPerformance: s.sleepPerformance)
+            let rec = recovery(raw: raw, hrvBase: s.hrvBaseline, rhrBase: s.rhrBaseline, respBase: s.respBaseline, sleepPerformance: s.sleepPerformance)
+            s.recovery = rec?.value
+            s.recoveryConfidence = rec?.confidence
+            // Calibration tracks the baseline that actually drove today's score.
+            let driver = rec?.confidence == .partial ? history.compactMap(\.restingHR).count : history.compactMap(\.hrv).count
+            s.isCalibrating = driver < calibrationNights
             s.stress = stress(heartRate: raw.heartRate, restingHR: raw.restingHR ?? s.rhrBaseline?.mean ?? 60,
                               maxHR: profile.maxHeartRate, sleep: raw.sleep, workouts: raw.workouts)
             result.append(s)
@@ -67,10 +71,25 @@ enum ScoreEngine {
 
     // MARK: Recovery (0–100)
 
-    static func recovery(raw: RawDay, hrvBase: Baseline?, rhrBase: Baseline?, respBase: Baseline?, sleepPerformance: Double?) -> Double? {
-        guard let hrv = raw.hrv, let hrvBase else { return nil }
-        var composite = 0.55 * hrvBase.z(log(hrv)).clamped(-3, 3)
-        var weight = 0.55
+    /// Shrinks a partial (no-HRV) composite toward average. RHR and sleep alone are a weaker signal,
+    /// so a Garmin-only night should not swing as far as a night with HRV.
+    static let partialShrink = 0.8
+
+    /// Full recovery needs HRV. Without it, a partial score is built from resting HR and sleep
+    /// (both required; respiratory rate optional). Returns nil when neither path has enough data,
+    /// which the UI shows as "waiting for last night's sleep".
+    static func recovery(raw: RawDay, hrvBase: Baseline?, rhrBase: Baseline?, respBase: Baseline?,
+                         sleepPerformance: Double?) -> (value: Double, confidence: RecoveryConfidence)? {
+        let confidence: RecoveryConfidence
+        var composite = 0.0, weight = 0.0
+        if let hrv = raw.hrv, let hrvBase {
+            confidence = .full
+            composite += 0.55 * hrvBase.z(log(hrv)).clamped(-3, 3); weight += 0.55
+        } else if raw.restingHR != nil, rhrBase != nil, raw.sleep != nil, sleepPerformance != nil {
+            confidence = .partial
+        } else {
+            return nil
+        }
         if let rhr = raw.restingHR, let rhrBase {
             composite += 0.25 * -rhrBase.z(rhr).clamped(-3, 3); weight += 0.25
         }
@@ -81,7 +100,8 @@ enum ScoreEngine {
             composite += 0.15 * ((sleepPerformance / 100 - 0.85) / 0.12).clamped(-3, 2); weight += 0.15
         }
         composite /= weight
-        return (100 / (1 + exp(-(1.25 * composite + 0.35)))).clamped(1, 99)
+        if confidence == .partial { composite *= partialShrink }
+        return ((100 / (1 + exp(-(1.25 * composite + 0.35)))).clamped(1, 99), confidence)
     }
 
     // MARK: Strain (0–21)

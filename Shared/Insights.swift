@@ -9,9 +9,19 @@ enum Insights {
         return (hrv - base) / base
     }
 
+    static let partialNote = "Partial score from resting HR and sleep. Wear your Apple Watch to bed to add HRV."
+
+    /// Why recovery is missing, phrased as the next thing to do.
+    static func waitingText(_ d: DayScores) -> String {
+        if d.raw.sleep == nil || d.raw.restingHR == nil {
+            return "Open Garmin Connect to sync last night's sleep and resting heart rate, then come back."
+        }
+        return "Recovery needs a few nights of resting heart rate or HRV first."
+    }
+
     static func headline(_ d: DayScores) -> (title: String, body: String) {
         guard let recovery = d.recovery else {
-            return ("Waiting for tonight", "Wear your Apple Watch to sleep. Recovery appears once there is overnight heart rate variability.")
+            return ("Waiting for last night's sleep", waitingText(d))
         }
         let target = ScoreEngine.strainTarget(recovery: recovery)
         let targetText = "\(Int(target.lowerBound))–\(Int(target.upperBound))"
@@ -20,7 +30,8 @@ enum Insights {
             let pct = Int(abs(change * 100).rounded())
             hrvText = change >= 0 ? "Your HRV is \(pct)% above your baseline. " : "Your HRV is \(pct)% below your baseline. "
         }
-        let calibrating = d.isCalibrating ? " Pulsr is still learning your baseline, so expect scores to settle over the first week." : ""
+        let calibrating = (d.isCalibrating ? " Pulsr is still learning your baseline, so expect scores to settle over the first week." : "")
+            + (d.recoveryConfidence == .partial ? " " + partialNote : "")
         switch RecoveryZone(recovery) {
         case .green:
             return ("Primed to perform", hrvText + "Your body can take on significant exertion — aim for a Strain of \(targetText)." + calibrating)
@@ -32,7 +43,7 @@ enum Insights {
     }
 
     static func sleepSummary(_ d: DayScores) -> String {
-        guard let perf = d.sleepPerformance, let sleep = d.raw.sleep else { return "No sleep recorded for this night. Wear your watch to bed with Sleep Focus on." }
+        guard let perf = d.sleepPerformance, let sleep = d.raw.sleep else { return "No sleep recorded for this night. Open Garmin Connect to sync it." }
         let weakest = [("Hours vs needed", d.hoursVsNeeded), ("Sleep consistency", d.sleepConsistency), ("Sleep efficiency", d.sleepEfficiency)]
             .compactMap { name, v in v.map { (name, $0) } }
             .min { $0.1 < $1.1 }

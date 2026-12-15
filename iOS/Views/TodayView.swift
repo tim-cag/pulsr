@@ -86,7 +86,8 @@ struct TodayView: View {
                         .padding(.top, 22)
                         .padding(.bottom, 26)
                     BigNumber(text: d.recovery.map(\.percent) ?? "–", unit: d.recovery == nil ? nil : "%", size: 76)
-                    Eyebrow(text: d.recovery == nil ? "Recovery · waiting for sleep" : "Recovery · \(Insights.headline(d).title)")
+                    Eyebrow(text: d.recovery == nil ? "Recovery · waiting for sleep"
+                            : "Recovery\(d.recoveryConfidence == .partial ? " (partial)" : "") · \(Insights.headline(d).title)")
                         .padding(.top, 8)
                 }
                 .frame(maxWidth: .infinity)

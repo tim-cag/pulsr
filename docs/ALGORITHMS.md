@@ -40,6 +40,17 @@ recovery  = 100 / (1 + e^−(1.25·composite + 0.35))
 
 An average night lands around 59 %. Zones: green ≥ 67, yellow 34–66, red < 34.
 
+**Partial recovery.** Nights without HRV (no Apple Watch in bed) still get a score when resting HR and
+sleep are both present. The composite uses the remaining weights (RHR 0.25, respiratory 0.05, sleep 0.15),
+divided by their sum as above, then multiplied by 0.8 before the logistic so a no-HRV night swings less.
+The score is flagged `partial`. With neither HRV nor RHR plus sleep, recovery stays empty ("waiting for
+last night's sleep"). Calibration follows whichever baseline drove the score: HRV nights for full, RHR
+nights for partial.
+
+**Source preference.** Resting HR uses Garmin's value for the day when one exists. When several sources
+recorded the same night of sleep, Garmin wins, then staged data, then the most time asleep. HRV comes
+from the Apple Watch only and is averaged within that chosen sleep window.
+
 ## Strain (0–21)
 
 Per minute of heart rate (gaps ≤ 10 min are linearly interpolated, because the watch samples every few minutes outside workouts):

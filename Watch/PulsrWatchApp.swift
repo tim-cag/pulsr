@@ -49,7 +49,7 @@ private struct SummaryPage: View {
             VStack(spacing: 0) {
                 Text(day?.recovery.map { "\($0.percent)%" } ?? "–")
                     .font(.system(size: 30, weight: .thin))
-                Text("RECOVERY").font(.system(size: 9, weight: .medium, design: .monospaced)).tracking(1).foregroundStyle(.secondary)
+                Text(day?.recoveryConfidence == .partial ? "RECOVERY · PARTIAL" : "RECOVERY").font(.system(size: 9, weight: .medium, design: .monospaced)).tracking(1).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
                 Text(statLabel("Sleep ", day?.sleepPerformance.map { "\($0.percent)%" } ?? "–", Theme.sleep[0]))
@@ -87,6 +87,11 @@ private struct RecoveryPage: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let day {
                     Text(Insights.headline(day).title).font(.headline)
+                    if day.recovery == nil {
+                        Text(Insights.waitingText(day)).font(.footnote).foregroundStyle(.secondary)
+                    } else if day.recoveryConfidence == .partial {
+                        Text("Partial: no HRV last night").font(.footnote).foregroundStyle(.secondary)
+                    }
                     row("HRV", day.raw.hrv.map { "\(Int($0)) ms" })
                     row("Resting HR", day.raw.restingHR.map { "\(Int($0)) bpm" })
                     row("Resp. rate", day.raw.respiratoryRate?.oneDecimal)

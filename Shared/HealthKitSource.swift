@@ -86,7 +86,9 @@ final class HealthKitSource: HealthDataSource {
             raw.respiratoryRate = mean(respAll.filter { window.contains($0.date) }.map(\.value))
             raw.spo2 = mean(spo2All.filter { window.contains($0.date) }.map(\.value))
             raw.wristTemperature = tempAll.last { $0.date >= day.addingTimeInterval(-9 * 3600) && $0.date < next }?.value
-            raw.restingHR = rhrAll.last { $0.date >= day && $0.date < next }?.value
+            // One resting-HR source keeps the baseline consistent: Garmin when it wrote a value for the day.
+            let rhrDay = rhrAll.filter { $0.date >= day && $0.date < next }
+            raw.restingHR = (rhrDay.last { Self.isGarmin($0.source) } ?? rhrDay.last)?.value
             raw.vo2Max = vo2All.last { $0.date < next }?.value
             raw.steps = stepsByDay[day] ?? 0
             raw.activeEnergy = energyByDay[day] ?? 0
@@ -99,7 +101,10 @@ final class HealthKitSource: HealthDataSource {
 
     // MARK: Queries
 
-    private struct Value { var date: Date; var value: Double }
+    private struct Value { var date: Date; var value: Double; var source: String }
+
+    /// Garmin Connect writes the CIRQA band's sleep and resting HR to Health.
+    static func isGarmin(_ bundleID: String) -> Bool { bundleID.lowercased().contains("garmin") }
 
     private func predicate(_ start: Date, _ end: Date) -> NSPredicate {
         HKQuery.predicateForSamples(withStart: start, end: end, options: [])
@@ -109,7 +114,9 @@ final class HealthKitSource: HealthDataSource {
         let descriptor = HKSampleQueryDescriptor(
             predicates: [.quantitySample(type: HKQuantityType(id), predicate: predicate(start, end))],
             sortDescriptors: [SortDescriptor(\.startDate)])
-        return try await descriptor.result(for: store).map { Value(date: $0.startDate, value: $0.quantity.doubleValue(for: unit)) }
+        return try await descriptor.result(for: store).map {
+            Value(date: $0.startDate, value: $0.quantity.doubleValue(for: unit), source: $0.sourceRevision.source.bundleIdentifier)
+        }
     }
 
     private func categorySamples(_ id: HKCategoryTypeIdentifier, from start: Date, to end: Date) async throws -> [HKCategorySample] {
@@ -153,7 +160,7 @@ final class HealthKitSource: HealthDataSource {
     // MARK: Sleep grouping
 
     /// Groups sleep samples into nights keyed by the day you woke up. When several apps or devices
-    /// recorded the same night, the source with the most staged data wins.
+    /// recorded the same night, Garmin wins (consistent night to night), then staged data, then most sleep.
     private func groupSleep(_ samples: [HKCategorySample]) -> [Date: SleepSession] {
         var byNight: [Date: [String: [SleepSegment]]] = [:]
         for s in samples {
@@ -172,10 +179,12 @@ final class HealthKitSource: HealthDataSource {
             byNight[night, default: [:]][source, default: []].append(SleepSegment(stage: stage, start: s.startDate, end: s.endDate))
         }
         return byNight.compactMapValues { sources in
-            let best = sources.values.max { a, b in
-                let sa = SleepSession(segments: a), sb = SleepSession(segments: b)
-                return (sa.hasStages ? 1 : 0, sa.asleep) < (sb.hasStages ? 1 : 0, sb.asleep)
-            }
+            let best = sources.max { a, b in
+                let sa = SleepSession(segments: a.value), sb = SleepSession(segments: b.value)
+                let ga = Self.isGarmin(a.key) && sa.asleep > 2 * 3600 ? 1 : 0
+                let gb = Self.isGarmin(b.key) && sb.asleep > 2 * 3600 ? 1 : 0
+                return (ga, sa.hasStages ? 1 : 0, sa.asleep) < (gb, sb.hasStages ? 1 : 0, sb.asleep)
+            }?.value
             guard let best, !best.isEmpty else { return nil }
             let session = SleepSession(segments: best.sorted { $0.start < $1.start })
             return session.asleep > 2 * 3600 ? session : nil   // ignore naps

@@ -95,6 +95,12 @@ enum RecoveryZone {
     }
 }
 
+/// Full when the night had HRV (Apple Watch worn to bed). Partial when recovery is built from
+/// resting HR, respiratory rate and sleep alone (Garmin-only nights).
+enum RecoveryConfidence: Hashable {
+    case full, partial
+}
+
 struct StressPoint: Hashable, Identifiable {
     var id: Date { date }
     var date: Date
@@ -121,6 +127,7 @@ struct DayScores: Hashable, Identifiable {
 
     // Recovery
     var recovery: Double?
+    var recoveryConfidence: RecoveryConfidence?
     var hrvBaseline: Baseline?
     var rhrBaseline: Baseline?
     var respBaseline: Baseline?
