@@ -56,7 +56,8 @@ final class HealthKitSource: HealthDataSource {
         let rangeStart = first.addingTimeInterval(-9 * 3600)   // previous evening, for the first night
 
         async let sleepSamples = categorySamples(.sleepAnalysis, from: rangeStart, to: end)
-        async let beatSeries = heartbeatSeries(from: rangeStart, to: end)
+        // HRV is optional: a missing heartbeat permission must not fail the whole load.
+        async let beatSeries = (try? heartbeatSeries(from: rangeStart, to: end)) ?? []
         async let rhr = quantitySamples(.restingHeartRate, from: first, to: end, unit: .bpm)
         async let resp = quantitySamples(.respiratoryRate, from: rangeStart, to: end, unit: .bpm)
         async let temp = quantitySamples(.appleSleepingWristTemperature, from: rangeStart, to: end, unit: .degreeCelsius())
@@ -69,7 +70,7 @@ final class HealthKitSource: HealthDataSource {
         async let heartRate = minuteHeartRate(from: detailStart, to: end)
 
         let nights = groupSleep(try await sleepSamples)
-        let seriesAll = try await beatSeries, respAll = try await resp, tempAll = try await temp, spo2All = try await spo2
+        let seriesAll = await beatSeries, respAll = try await resp, tempAll = try await temp, spo2All = try await spo2
         let rhrAll = try await rhr, vo2All = try await vo2
         let stepsByDay = try await steps, energyByDay = try await energy
         let workoutList = try await workouts, hrAll = try await heartRate
@@ -88,7 +89,7 @@ final class HealthKitSource: HealthDataSource {
             // HRV: RMSSD from each Apple Watch heartbeat series recorded during the night.
             var readings: [Double] = []
             for series in seriesAll where window.contains(series.startDate) {
-                if let value = ScoreEngine.rmssd(try await beats(of: series)) { readings.append(value) }
+                if let beats = try? await beats(of: series), let value = ScoreEngine.rmssd(beats) { readings.append(value) }
             }
             raw.hrv = ScoreEngine.nightlyRMSSD(readings)
             raw.respiratoryRate = mean(respAll.filter { window.contains($0.date) }.map(\.value))

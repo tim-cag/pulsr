@@ -13,7 +13,8 @@ struct PulsrApp: App {
                 .environment(store)
                 .environment(journal)
                 .environment(coach)
-                .task { if store.hasOnboarded { await store.load() } }
+                // connect() asks for any Health types added since onboarding (iOS only prompts for new ones), then loads.
+                .task { if store.hasOnboarded { await store.connect() } }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active, store.hasOnboarded { Task { await store.load() } }
                 }
