@@ -18,10 +18,11 @@ final class HealthKitSource: HealthDataSource {
 
     private var readTypes: Set<HKObjectType> {
         let quantities: [HKQuantityTypeIdentifier] = [
-            .heartRate, .heartRateVariabilitySDNN, .restingHeartRate, .respiratoryRate,
+            .heartRate, .restingHeartRate, .respiratoryRate,
             .oxygenSaturation, .appleSleepingWristTemperature, .vo2Max, .stepCount, .activeEnergyBurned,
         ]
         var set = Set<HKObjectType>(quantities.map { HKQuantityType($0) })
+        set.insert(HKSeriesType.heartbeat())
         set.insert(HKCategoryType(.sleepAnalysis))
         set.insert(HKObjectType.workoutType())
         set.insert(HKCharacteristicType(.dateOfBirth))
@@ -55,7 +56,7 @@ final class HealthKitSource: HealthDataSource {
         let rangeStart = first.addingTimeInterval(-9 * 3600)   // previous evening, for the first night
 
         async let sleepSamples = categorySamples(.sleepAnalysis, from: rangeStart, to: end)
-        async let hrv = quantitySamples(.heartRateVariabilitySDNN, from: rangeStart, to: end, unit: .secondUnit(with: .milli))
+        async let beatSeries = heartbeatSeries(from: rangeStart, to: end)
         async let rhr = quantitySamples(.restingHeartRate, from: first, to: end, unit: .bpm)
         async let resp = quantitySamples(.respiratoryRate, from: rangeStart, to: end, unit: .bpm)
         async let temp = quantitySamples(.appleSleepingWristTemperature, from: rangeStart, to: end, unit: .degreeCelsius())
@@ -68,7 +69,7 @@ final class HealthKitSource: HealthDataSource {
         async let heartRate = minuteHeartRate(from: detailStart, to: end)
 
         let nights = groupSleep(try await sleepSamples)
-        let hrvAll = try await hrv, respAll = try await resp, tempAll = try await temp, spo2All = try await spo2
+        let seriesAll = try await beatSeries, respAll = try await resp, tempAll = try await temp, spo2All = try await spo2
         let rhrAll = try await rhr, vo2All = try await vo2
         let stepsByDay = try await steps, energyByDay = try await energy
         let workoutList = try await workouts, hrAll = try await heartRate
@@ -84,7 +85,12 @@ final class HealthKitSource: HealthDataSource {
 
             // Nightly metrics: samples recorded during the sleep window (or 00:00–08:00 without sleep data).
             let window: ClosedRange<Date> = raw.sleep.map { $0.start...$0.end } ?? day...day.addingTimeInterval(8 * 3600)
-            raw.hrv = mean(hrvAll.filter { window.contains($0.date) }.map(\.value))
+            // HRV: RMSSD from each Apple Watch heartbeat series recorded during the night.
+            var readings: [Double] = []
+            for series in seriesAll where window.contains(series.startDate) {
+                if let value = ScoreEngine.rmssd(try await beats(of: series)) { readings.append(value) }
+            }
+            raw.hrv = ScoreEngine.nightlyRMSSD(readings)
             raw.respiratoryRate = mean(respAll.filter { window.contains($0.date) }.map(\.value))
             raw.spo2 = mean(spo2All.filter { window.contains($0.date) }.map(\.value))
             raw.wristTemperature = tempAll.last { $0.date >= day.addingTimeInterval(-9 * 3600) && $0.date < next }?.value
@@ -139,6 +145,31 @@ final class HealthKitSource: HealthDataSource {
             sortDescriptors: [SortDescriptor(\.startDate)])
         return try await descriptor.result(for: store).map {
             Value(date: $0.startDate, value: $0.quantity.doubleValue(for: unit), source: $0.sourceRevision.source.bundleIdentifier)
+        }
+    }
+
+    private func heartbeatSeries(from start: Date, to end: Date) async throws -> [HKHeartbeatSeriesSample] {
+        try await withCheckedThrowingContinuation { cont in
+            let query = HKSampleQuery(sampleType: HKSeriesType.heartbeat(), predicate: predicate(start, end),
+                                      limit: HKObjectQueryNoLimit,
+                                      sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]) { _, samples, error in
+                if let error { cont.resume(throwing: error) } else { cont.resume(returning: samples as? [HKHeartbeatSeriesSample] ?? []) }
+            }
+            store.execute(query)
+        }
+    }
+
+    /// The individual beats of one series. HealthKit calls the handler once per beat, then once with `done`.
+    private func beats(of series: HKHeartbeatSeriesSample) async throws -> [ScoreEngine.Beat] {
+        try await withCheckedThrowingContinuation { cont in
+            var out: [ScoreEngine.Beat] = []
+            out.reserveCapacity(series.count)
+            let query = HKHeartbeatSeriesQuery(heartbeatSeries: series) { _, time, gap, done, error in
+                if let error { cont.resume(throwing: error); return }
+                if !done || time > 0 { out.append(ScoreEngine.Beat(time: time, precededByGap: gap)) }
+                if done { cont.resume(returning: out) }
+            }
+            store.execute(query)
         }
     }
 

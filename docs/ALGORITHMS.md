@@ -7,7 +7,7 @@ All formulas live in [`Shared/ScoreEngine.swift`](../Shared/ScoreEngine.swift). 
 | Metric | HealthKit type | Used for |
 |---|---|---|
 | Heart rate, per-minute average | `heartRate` | Strain, zones, stress |
-| HRV (SDNN) during sleep | `heartRateVariabilitySDNN` | Recovery |
+| HRV (RMSSD) during sleep, from Apple Watch beat-to-beat data | `HKSeriesType.heartbeat()` | Recovery |
 | Resting heart rate | `restingHeartRate` | Recovery, strain, body age |
 | Respiratory rate during sleep | `respiratoryRate` | Recovery, health monitor |
 | Sleep stages | `sleepAnalysis` | Sleep, recovery |
@@ -21,11 +21,26 @@ A night belongs to the day you woke up (sleep samples starting between 15:00 the
 For each day, the previous 30 days form the baseline. The center is the median and, from 5 nights on, the spread is
 1.4826 × MAD (median absolute deviation), so one sick or late night barely moves it. While there are few nights, the baseline is shrunk toward a population prior with a weight of 4 nights:
 
-- ln(HRV): mean ln 45 ms, SD 0.30
+- ln(HRV, RMSSD): mean ln 40 ms, SD 0.35
 - RHR: 60 ± 5 bpm
 - Respiratory rate: 15 ± 1 /min
 
 Scores are marked *calibrating* until 7 nights of HRV exist.
+
+## HRV (RMSSD)
+
+Each time the Apple Watch takes an HRV reading it also saves the beat-to-beat timings. Pulsr reads those
+series and computes RMSSD per the 1996 ESC/NASPE Task Force definition:
+
+```
+RR_i   = t_i − t_(i−1)                      in ms
+RMSSD  = √( mean( (RR_i − RR_(i−1))² ) )
+```
+
+Artifact handling: an interval right after a recording gap is dropped, intervals outside 300–2000 ms are
+dropped, and a successive pair is skipped when the interval changes by more than 20%. A series needs at
+least 20 clean pairs. The night's HRV is the geometric mean of every series recorded inside the sleep
+window. Apple's SDNN value is no longer used, so the two methods never share a baseline.
 
 ## Recovery (0–100 %)
 

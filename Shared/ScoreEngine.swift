@@ -15,7 +15,7 @@ enum ScoreEngine {
             let history = Array(days[max(0, i - baselineWindow)..<i])
             var s = DayScores(raw: raw)
 
-            s.hrvBaseline = baseline(history.compactMap(\.hrv).map { log($0) }, prior: Baseline(mean: log(45), sd: 0.30, samples: 0))
+            s.hrvBaseline = baseline(history.compactMap(\.hrv).map { log($0) }, prior: Baseline(mean: log(40), sd: 0.35, samples: 0))
             s.rhrBaseline = baseline(history.compactMap(\.restingHR), prior: Baseline(mean: 60, sd: 5, samples: 0))
             s.respBaseline = baseline(history.compactMap(\.respiratoryRate), prior: Baseline(mean: 15, sd: 1, samples: 0))
             s.tempBaseline = baseline(history.compactMap(\.wristTemperature), prior: nil)
@@ -81,6 +81,49 @@ enum ScoreEngine {
         let mean = (n * sampleMean + k * prior.mean) / (n + k)
         let variance = ((n - 1).clamped(0, .infinity) * sampleVar + k * prior.sd * prior.sd) / (max(n - 1, 0) + k)
         return Baseline(mean: mean, sd: max(sqrt(variance), prior.sd * 0.35), samples: values.count)
+    }
+
+    // MARK: HRV (RMSSD from beat-to-beat data)
+
+    /// One heartbeat from an Apple Watch heartbeat series: seconds since the series started, and
+    /// whether beats were missed just before it.
+    struct Beat: Hashable {
+        var time: Double
+        var precededByGap: Bool
+    }
+
+    static let minRMSSDPairs = 20
+
+    /// RMSSD in ms for one heartbeat series, per the 1996 ESC/NASPE Task Force definition:
+    /// the root mean square of differences between successive RR intervals.
+    /// Artifact handling: no interval across a recording gap, intervals limited to 300–2000 ms,
+    /// and an interval more than 20% away from the one before it is treated as an artifact.
+    /// Returns nil when fewer than `minRMSSDPairs` clean successive pairs remain.
+    static func rmssd(_ beats: [Beat]) -> Double? {
+        guard beats.count > 2 else { return nil }
+        // RR intervals in ms; nil marks a break (gap or out-of-range interval).
+        var rr: [Double?] = []
+        for i in 1..<beats.count {
+            let interval = (beats[i].time - beats[i - 1].time) * 1000
+            rr.append(beats[i].precededByGap || !(300...2000).contains(interval) ? nil : interval)
+        }
+        var sumSquares = 0.0, pairs = 0
+        for i in 1..<rr.count {
+            guard let prev = rr[i - 1], let cur = rr[i] else { continue }
+            let diff = cur - prev
+            guard abs(diff) <= 0.2 * prev else { continue }
+            sumSquares += diff * diff
+            pairs += 1
+        }
+        return pairs >= minRMSSDPairs ? sqrt(sumSquares / Double(pairs)) : nil
+    }
+
+    /// Nightly HRV from several readings: the geometric mean (mean on the log scale), matching
+    /// how the baseline treats HRV.
+    static func nightlyRMSSD(_ readings: [Double]) -> Double? {
+        let valid = readings.filter { $0 > 0 }
+        guard !valid.isEmpty else { return nil }
+        return exp(valid.map { log($0) }.reduce(0, +) / Double(valid.count))
     }
 
     // MARK: Recovery (0–100)

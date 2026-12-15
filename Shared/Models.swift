@@ -73,7 +73,7 @@ struct WorkoutSummary: Hashable, Identifiable {
 struct RawDay: Hashable {
     var date: Date                    // start of the calendar day
     var sleep: SleepSession?          // the night that ended on this day's morning
-    var hrv: Double?                  // ms, SDNN averaged over the night
+    var hrv: Double?                  // ms, RMSSD from Apple Watch beat-to-beat data, geometric mean over the night
     var restingHR: Double?            // bpm
     var respiratoryRate: Double?      // breaths / min, during sleep
     var wristTemperature: Double?     // °C, absolute sleeping wrist temperature
