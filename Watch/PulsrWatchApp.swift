@@ -52,12 +52,20 @@ private struct SummaryPage: View {
                 Text("RECOVERY").font(.system(size: 9, weight: .medium, design: .monospaced)).tracking(1).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
-                Text("Sleep ").foregroundStyle(.secondary) + Text(day?.sleepPerformance.map { "\($0.percent)%" } ?? "–").foregroundStyle(Theme.sleep[0])
-                Text("Strain ").foregroundStyle(.secondary) + Text(day?.strain.oneDecimal ?? "–").foregroundStyle(Theme.strain[0])
+                Text(statLabel("Sleep ", day?.sleepPerformance.map { "\($0.percent)%" } ?? "–", Theme.sleep[0]))
+                Text(statLabel("Strain ", day?.strain.oneDecimal ?? "–", Theme.strain[0]))
             }
             .font(.system(size: 12, weight: .medium))
         }
         .navigationTitle("Pulsr")
+    }
+
+    private func statLabel(_ label: String, _ value: String, _ tint: Color) -> AttributedString {
+        var head = AttributedString(label)
+        head.foregroundColor = .secondary
+        var tail = AttributedString(value)
+        tail.foregroundColor = tint
+        return head + tail
     }
 
     private func mini(progress: Double, colors: [Color], value: String, title: String) -> some View {
