@@ -18,7 +18,8 @@ final class HealthKitSource: HealthDataSource {
 
     private var readTypes: Set<HKObjectType> {
         let quantities: [HKQuantityTypeIdentifier] = [
-            .heartRate, .restingHeartRate, .respiratoryRate,
+            // SDNN is requested but not scored: iOS requires it alongside heartbeat series.
+            .heartRate, .heartRateVariabilitySDNN, .restingHeartRate, .respiratoryRate,
             .oxygenSaturation, .appleSleepingWristTemperature, .vo2Max, .stepCount, .activeEnergyBurned,
         ]
         var set = Set<HKObjectType>(quantities.map { HKQuantityType($0) })
